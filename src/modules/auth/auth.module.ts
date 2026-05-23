@@ -4,6 +4,7 @@ import { MailModule } from '../mail/mail.module';
 import { ForgotPasswordController } from './controllers/forgot-password.controller';
 import { LogOutController } from './controllers/log-out.controller';
 import { RefreshTokenController } from './controllers/refresh-token.controller';
+import { ResendVerificationCodeController } from './controllers/resend-verification-code.controller';
 import { ResetPasswordController } from './controllers/reset-password.controller';
 import { SignInController } from './controllers/sign-in.controller';
 import { SignUpController } from './controllers/sign-up.controller';
@@ -14,6 +15,7 @@ import { LogOutService } from './services/log-out.service';
 import { PasswordService } from './services/password.service';
 import { RefreshTokenCookieService } from './services/refresh-token-cookie.service';
 import { RefreshTokenService } from './services/refresh-token.service';
+import { ResendVerificationCodeService } from './services/resend-verification-code.service';
 import { ResetPasswordService } from './services/reset-password.service';
 import { SessionService } from './services/session.service';
 import { SignInService } from './services/sign-in.service';
@@ -34,6 +36,7 @@ import { VerifySignUpCodeService } from './services/verify-sign-up-code.service'
     LogOutController,
     ForgotPasswordController,
     ResetPasswordController,
+    ResendVerificationCodeController,
   ],
   providers: [
     SignUpService,
@@ -44,6 +47,7 @@ import { VerifySignUpCodeService } from './services/verify-sign-up-code.service'
     RefreshTokenService,
     ForgotPasswordService,
     ResetPasswordService,
+    ResendVerificationCodeService,
     PasswordService,
     TokenService,
     SessionService,

@@ -32,6 +32,10 @@ export class SignUpService {
     });
 
     if (existingUser) {
+      if (!existingUser.isEmailVerified) {
+        throw new BadRequestException(AUTH_MESSAGES.emailPendingVerification);
+      }
+
       throw new BadRequestException(AUTH_MESSAGES.emailAlreadyRegistered);
     }
 

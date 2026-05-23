@@ -10,8 +10,10 @@ export const PASSWORD_RESET_CODE_EXPIRATION_MINUTES = 3;
 export const AUTH_MESSAGES = {
   passwordsDoNotMatch: 'Passwords do not match',
   emailAlreadyRegistered: 'Email already registered',
+  emailPendingVerification: 'Email pending verification',
   userRegistered:
     'User registered successfully. Verification code sent to email',
+  verificationCodeResent: 'Verification code sent to email',
   invalidVerificationData: 'Invalid verification data',
   emailAlreadyVerified: 'Email already verified',
   verificationCodeNotFound: 'Verification code not found',
