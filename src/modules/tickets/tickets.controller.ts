@@ -75,6 +75,19 @@ export class TicketsController {
     return this.ticketsService.exportTicketsCsv(user.id, query);
   }
 
+  @Get('export.xlsx')
+  @Header(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  )
+  @Header('Content-Disposition', 'attachment; filename="tickets.xlsx"')
+  async exportTicketsXlsx(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListTicketsQueryDto,
+  ): Promise<Buffer> {
+    return this.ticketsService.exportTicketsXlsx(user.id, query);
+  }
+
   @Get(':id')
   async getTicketDetail(
     @CurrentUser() user: AuthenticatedUser,

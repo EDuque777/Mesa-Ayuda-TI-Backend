@@ -399,4 +399,34 @@ describe('TicketsService', () => {
       ].join('\r\n'),
     );
   });
+
+  it('exports filtered tickets to a styled XLSX workbook', async () => {
+    prisma.ticket.findMany.mockResolvedValue([
+      {
+        ...baseTicketWithCreator,
+        subject: 'Printer report',
+        description: 'Needs attention',
+      },
+    ]);
+
+    const workbook = await service.exportTicketsXlsx('user-1', {});
+    const workbookText = workbook.toString('utf8');
+
+    expect(Buffer.isBuffer(workbook)).toBe(true);
+    expect(workbook.subarray(0, 2).toString()).toBe('PK');
+    expect(workbookText).toContain('[Content_Types].xml');
+    expect(workbookText).toContain('xl/worksheets/sheet1.xml');
+    expect(workbookText).toContain('Descripci\u00f3n');
+    expect(workbookText).toContain('Printer report');
+    expect(workbookText).toContain('Edwin Diaz');
+    expect(prisma.ticket.findMany).toHaveBeenCalledWith({
+      where: { createdById: 'user-1' },
+      orderBy: [{ createdAt: 'asc' }, { updatedAt: 'asc' }],
+      include: {
+        createdBy: {
+          select: userNameSelect,
+        },
+      },
+    });
+  });
 });

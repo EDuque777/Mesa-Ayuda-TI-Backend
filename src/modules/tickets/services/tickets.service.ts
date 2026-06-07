@@ -15,6 +15,10 @@ import { ListTicketsQueryDto } from '../dto/list-tickets-query.dto';
 import { UpdateTicketStatusDto } from '../dto/update-ticket-status.dto';
 import { UpdateTicketDto } from '../dto/update-ticket.dto';
 import { TICKET_HISTORY_ACTION } from '../types/ticket-history-action.type';
+import {
+  createTicketsXlsxWorkbook,
+  type TicketXlsxRow,
+} from '../utils/tickets-xlsx.util';
 import type {
   KanbanTicketsResponse,
   ListTicketsResponse,
@@ -35,6 +39,28 @@ const USER_NAME_SELECT = {
   firstName: true,
   lastName: true,
 } satisfies Prisma.UserSelect;
+
+const TICKET_CATEGORY_LABELS: Record<TicketCategory, string> = {
+  [TicketCategory.HARDWARE]: 'Hardware',
+  [TicketCategory.SOFTWARE]: 'Software',
+  [TicketCategory.NETWORK]: 'Red',
+  [TicketCategory.ACCESS]: 'Accesos',
+  [TicketCategory.EMAIL]: 'Correo',
+  [TicketCategory.OTHER]: 'Otro',
+};
+
+const TICKET_PRIORITY_LABELS: Record<TicketPriority, string> = {
+  [TicketPriority.LOW]: 'Baja',
+  [TicketPriority.MEDIUM]: 'Media',
+  [TicketPriority.HIGH]: 'Alta',
+  [TicketPriority.URGENT]: 'Urgente',
+};
+
+const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
+  [TicketStatus.NEW]: 'Nuevo',
+  [TicketStatus.IN_PROGRESS]: 'En proceso',
+  [TicketStatus.RESOLVED]: 'Resuelto',
+};
 
 type TicketUpdateChange = {
   field: string;
@@ -428,6 +454,25 @@ export class TicketsService {
     ].join('\r\n');
   }
 
+  async exportTicketsXlsx(
+    userId: string,
+    query: ListTicketsQueryDto,
+  ): Promise<Buffer> {
+    const tickets = await this.prisma.ticket.findMany({
+      where: this.buildTicketWhere(userId, query),
+      orderBy: [{ createdAt: 'asc' }, { updatedAt: 'asc' }],
+      include: {
+        createdBy: {
+          select: USER_NAME_SELECT,
+        },
+      },
+    });
+
+    return createTicketsXlsxWorkbook(
+      tickets.map((ticket) => this.mapTicketXlsxRow(ticket)),
+    );
+  }
+
   private buildTicketWhere(
     userId: string,
     query: ListTicketsQueryDto,
@@ -656,6 +701,20 @@ export class TicketsService {
       .map((value) => value.trim())
       .filter(Boolean)
       .join(' ');
+  }
+
+  private mapTicketXlsxRow(ticket: TicketWithCreator): TicketXlsxRow {
+    return {
+      id: ticket.id,
+      subject: ticket.subject,
+      description: ticket.description,
+      category: TICKET_CATEGORY_LABELS[ticket.category],
+      priority: TICKET_PRIORITY_LABELS[ticket.priority],
+      status: TICKET_STATUS_LABELS[ticket.status],
+      createdByFullName: this.getFullName(ticket.createdBy),
+      createdAt: ticket.createdAt,
+      updatedAt: ticket.updatedAt,
+    };
   }
 
   private createStatusRecord<T>(createValue: () => T): Record<TicketStatus, T> {
