@@ -1,0 +1,9 @@
+export const TICKET_HISTORY_ACTION = {
+  CREATED: 'CREATED',
+  UPDATED: 'UPDATED',
+  STATUS_CHANGED: 'STATUS_CHANGED',
+  COMMENT_ADDED: 'COMMENT_ADDED',
+} as const;
+
+export type TicketHistoryAction =
+  (typeof TICKET_HISTORY_ACTION)[keyof typeof TICKET_HISTORY_ACTION];

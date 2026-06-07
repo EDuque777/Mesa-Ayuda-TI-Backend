@@ -6,6 +6,7 @@ import { AppFeatureModule } from './modules/app/app-feature.module';
 import { PrismaModule } from './modules/prisma/prisma.module';
 import { MailModule } from './modules/mail/mail.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { TicketsModule } from './modules/tickets/tickets.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { AuthModule } from './modules/auth/auth.module';
     PrismaModule,
     MailModule,
     AuthModule,
+    TicketsModule,
     AppFeatureModule,
   ],
 })
