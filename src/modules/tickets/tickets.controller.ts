@@ -38,7 +38,7 @@ export class TicketsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateTicketDto,
   ): Promise<TicketResponse> {
-    return this.ticketsService.createTicket(user.id, dto);
+    return this.ticketsService.createTicket(user, dto);
   }
 
   @Get()
@@ -46,7 +46,7 @@ export class TicketsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListTicketsQueryDto,
   ): Promise<ListTicketsResponse> {
-    return this.ticketsService.listTickets(user.id, query);
+    return this.ticketsService.listTickets(user, query);
   }
 
   @Get('kanban')
@@ -54,7 +54,7 @@ export class TicketsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListTicketsQueryDto,
   ): Promise<KanbanTicketsResponse> {
-    return this.ticketsService.getKanbanTickets(user.id, query);
+    return this.ticketsService.getKanbanTickets(user, query);
   }
 
   @Get('metrics')
@@ -62,7 +62,7 @@ export class TicketsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListTicketsQueryDto,
   ): Promise<TicketMetricsResponse> {
-    return this.ticketsService.getMetrics(user.id, query);
+    return this.ticketsService.getMetrics(user, query);
   }
 
   @Get('export.csv')
@@ -72,7 +72,7 @@ export class TicketsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListTicketsQueryDto,
   ): Promise<string> {
-    return this.ticketsService.exportTicketsCsv(user.id, query);
+    return this.ticketsService.exportTicketsCsv(user, query);
   }
 
   @Get('export.xlsx')
@@ -85,7 +85,7 @@ export class TicketsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListTicketsQueryDto,
   ): Promise<Buffer> {
-    return this.ticketsService.exportTicketsXlsx(user.id, query);
+    return this.ticketsService.exportTicketsXlsx(user, query);
   }
 
   @Get(':id')
@@ -93,7 +93,7 @@ export class TicketsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') ticketId: string,
   ): Promise<TicketDetail> {
-    return this.ticketsService.getTicketDetail(user.id, ticketId);
+    return this.ticketsService.getTicketDetail(user, ticketId);
   }
 
   @Patch(':id')
@@ -102,7 +102,7 @@ export class TicketsController {
     @Param('id') ticketId: string,
     @Body() dto: UpdateTicketDto,
   ): Promise<TicketResponse> {
-    return this.ticketsService.updateTicket(user.id, ticketId, dto);
+    return this.ticketsService.updateTicket(user, ticketId, dto);
   }
 
   @Patch(':id/status')
@@ -111,7 +111,7 @@ export class TicketsController {
     @Param('id') ticketId: string,
     @Body() dto: UpdateTicketStatusDto,
   ): Promise<TicketResponse> {
-    return this.ticketsService.updateTicketStatus(user.id, ticketId, dto);
+    return this.ticketsService.updateTicketStatus(user, ticketId, dto);
   }
 
   @Post(':id/comments')
@@ -120,7 +120,7 @@ export class TicketsController {
     @Param('id') ticketId: string,
     @Body() dto: CreateTicketCommentDto,
   ): Promise<TicketCommentResponse> {
-    return this.ticketsService.addComment(user.id, ticketId, dto);
+    return this.ticketsService.addComment(user, ticketId, dto);
   }
 
   @Get(':id/comments')
@@ -128,7 +128,7 @@ export class TicketsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') ticketId: string,
   ): Promise<TicketCommentResponse[]> {
-    return this.ticketsService.listComments(user.id, ticketId);
+    return this.ticketsService.listComments(user, ticketId);
   }
 
   @Get(':id/history')
@@ -136,6 +136,6 @@ export class TicketsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') ticketId: string,
   ): Promise<TicketHistoryResponse[]> {
-    return this.ticketsService.listHistory(user.id, ticketId);
+    return this.ticketsService.listHistory(user, ticketId);
   }
 }

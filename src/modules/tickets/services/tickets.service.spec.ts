@@ -2,11 +2,12 @@ jest.mock('../../prisma/prisma.service', () => ({
   PrismaService: class PrismaService {},
 }));
 
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import {
   TicketCategory,
   TicketPriority,
   TicketStatus,
+  UserRole,
 } from '../../../generated/prisma/enums';
 import { TICKET_HISTORY_ACTION } from '../types/ticket-history-action.type';
 import { TicketsService } from './tickets.service';
@@ -65,6 +66,16 @@ describe('TicketsService', () => {
     ...baseTicket,
     createdByFullName: 'Edwin Diaz',
   };
+  const regularUser = {
+    id: 'user-1',
+    email: 'user@example.com',
+    role: UserRole.USER,
+  };
+  const superAdmin = {
+    id: 'admin-1',
+    email: 'admin@example.com',
+    role: UserRole.SUPER_ADMIN,
+  };
 
   let prisma: PrismaMock;
   let service: TicketsService;
@@ -104,7 +115,7 @@ describe('TicketsService', () => {
     prisma.ticketHistory.create.mockResolvedValue({});
 
     await expect(
-      service.createTicket('user-1', {
+      service.createTicket(regularUser, {
         subject: ' VPN issue ',
         description: ' Cannot connect to VPN ',
         category: TicketCategory.NETWORK,
@@ -143,7 +154,7 @@ describe('TicketsService', () => {
     prisma.ticket.count.mockResolvedValue(1);
 
     await expect(
-      service.listTickets('user-1', {
+      service.listTickets(regularUser, {
         status: TicketStatus.NEW,
         priority: TicketPriority.HIGH,
         category: TicketCategory.NETWORK,
@@ -198,6 +209,59 @@ describe('TicketsService', () => {
     });
   });
 
+  it('lists all tickets for super admins without user isolation', async () => {
+    prisma.ticket.findMany.mockResolvedValue([baseTicketWithCreator]);
+    prisma.ticket.count.mockResolvedValue(1);
+
+    await expect(
+      service.listTickets(superAdmin, {
+        status: TicketStatus.NEW,
+        search: ' vpn ',
+      }),
+    ).resolves.toEqual({
+      data: [baseTicketResponse],
+      meta: {
+        page: 1,
+        limit: 20,
+        total: 1,
+        totalPages: 1,
+      },
+    });
+
+    const expectedWhere = {
+      status: TicketStatus.NEW,
+      OR: [
+        {
+          subject: {
+            contains: 'vpn',
+            mode: 'insensitive',
+          },
+        },
+        {
+          description: {
+            contains: 'vpn',
+            mode: 'insensitive',
+          },
+        },
+      ],
+    };
+
+    expect(prisma.ticket.findMany).toHaveBeenCalledWith({
+      where: expectedWhere,
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+      skip: 0,
+      take: 20,
+      include: {
+        createdBy: {
+          select: userNameSelect,
+        },
+      },
+    });
+    expect(prisma.ticket.count).toHaveBeenCalledWith({
+      where: expectedWhere,
+    });
+  });
+
   it('loads ticket detail only for the authenticated user', async () => {
     prisma.ticket.findFirst.mockResolvedValue({
       ...baseTicketWithCreator,
@@ -205,7 +269,7 @@ describe('TicketsService', () => {
       history: [],
     });
 
-    await service.getTicketDetail('user-1', 'ticket-1');
+    await service.getTicketDetail(regularUser, 'ticket-1');
 
     expect(prisma.ticket.findFirst).toHaveBeenCalledWith({
       where: {
@@ -236,12 +300,149 @@ describe('TicketsService', () => {
     });
   });
 
+  it('loads ticket detail for any ticket when the user is a super admin', async () => {
+    prisma.ticket.findFirst.mockResolvedValue({
+      ...baseTicketWithCreator,
+      comments: [],
+      history: [],
+    });
+
+    await service.getTicketDetail(superAdmin, 'ticket-1');
+
+    expect(prisma.ticket.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: 'ticket-1',
+      },
+      include: {
+        createdBy: {
+          select: userNameSelect,
+        },
+        comments: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            author: {
+              select: userNameSelect,
+            },
+          },
+        },
+        history: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            actor: {
+              select: userNameSelect,
+            },
+          },
+        },
+      },
+    });
+  });
+
   it('throws not found when a ticket does not belong to the user', async () => {
     prisma.ticket.findFirst.mockResolvedValue(null);
 
-    await expect(service.getTicketDetail('user-2', 'ticket-1')).rejects.toThrow(
-      new NotFoundException('Ticket not found'),
+    await expect(
+      service.getTicketDetail(
+        {
+          ...regularUser,
+          id: 'user-2',
+        },
+        'ticket-1',
+      ),
+    ).rejects.toThrow(new NotFoundException('Ticket not found'));
+  });
+
+  it('rejects ticket updates from regular users', async () => {
+    await expect(
+      service.updateTicket(regularUser, 'ticket-1', {
+        subject: 'Updated subject',
+      }),
+    ).rejects.toThrow(
+      new ForbiddenException('Only super administrators can update tickets'),
     );
+
+    expect(prisma.ticket.findFirst).not.toHaveBeenCalled();
+    expect(prisma.ticket.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects status updates from regular users', async () => {
+    await expect(
+      service.updateTicketStatus(regularUser, 'ticket-1', {
+        status: TicketStatus.IN_PROGRESS,
+      }),
+    ).rejects.toThrow(
+      new ForbiddenException('Only super administrators can update tickets'),
+    );
+
+    expect(prisma.ticket.findFirst).not.toHaveBeenCalled();
+    expect(prisma.ticket.update).not.toHaveBeenCalled();
+  });
+
+  it('updates any ticket for super admins and records field history', async () => {
+    const updatedTicket = {
+      ...baseTicketWithCreator,
+      subject: 'VPN outage',
+      priority: TicketPriority.URGENT,
+      updatedAt: later,
+    };
+    const updatedTicketResponse = {
+      ...baseTicketResponse,
+      subject: 'VPN outage',
+      priority: TicketPriority.URGENT,
+      updatedAt: later,
+    };
+    prisma.ticket.findFirst.mockResolvedValue(baseTicketWithCreator);
+    prisma.ticket.update.mockResolvedValue(updatedTicket);
+    prisma.ticketHistory.createMany.mockResolvedValue({ count: 2 });
+
+    await expect(
+      service.updateTicket(superAdmin, 'ticket-1', {
+        subject: ' VPN outage ',
+        priority: TicketPriority.URGENT,
+      }),
+    ).resolves.toEqual(updatedTicketResponse);
+
+    expect(prisma.ticket.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: 'ticket-1',
+      },
+      include: {
+        createdBy: {
+          select: userNameSelect,
+        },
+      },
+    });
+    expect(prisma.ticket.update).toHaveBeenCalledWith({
+      where: { id: 'ticket-1' },
+      data: {
+        subject: 'VPN outage',
+        priority: TicketPriority.URGENT,
+      },
+      include: {
+        createdBy: {
+          select: userNameSelect,
+        },
+      },
+    });
+    expect(prisma.ticketHistory.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          ticketId: 'ticket-1',
+          actorId: 'admin-1',
+          action: TICKET_HISTORY_ACTION.UPDATED,
+          field: 'subject',
+          fromValue: 'VPN issue',
+          toValue: 'VPN outage',
+        },
+        {
+          ticketId: 'ticket-1',
+          actorId: 'admin-1',
+          action: TICKET_HISTORY_ACTION.UPDATED,
+          field: 'priority',
+          fromValue: TicketPriority.HIGH,
+          toValue: TicketPriority.URGENT,
+        },
+      ],
+    });
   });
 
   it('changes ticket status and records history', async () => {
@@ -260,7 +461,7 @@ describe('TicketsService', () => {
     prisma.ticketHistory.create.mockResolvedValue({});
 
     await expect(
-      service.updateTicketStatus('user-1', 'ticket-1', {
+      service.updateTicketStatus(superAdmin, 'ticket-1', {
         status: TicketStatus.IN_PROGRESS,
       }),
     ).resolves.toEqual(updatedTicketResponse);
@@ -279,7 +480,7 @@ describe('TicketsService', () => {
     expect(prisma.ticketHistory.create).toHaveBeenCalledWith({
       data: {
         ticketId: 'ticket-1',
-        actorId: 'user-1',
+        actorId: 'admin-1',
         action: TICKET_HISTORY_ACTION.STATUS_CHANGED,
         field: 'status',
         fromValue: TicketStatus.NEW,
@@ -309,7 +510,7 @@ describe('TicketsService', () => {
     prisma.ticketHistory.create.mockResolvedValue({});
 
     await expect(
-      service.addComment('user-1', 'ticket-1', {
+      service.addComment(regularUser, 'ticket-1', {
         content: ' Restarted router ',
       }),
     ).resolves.toEqual(commentResponse);
@@ -336,6 +537,97 @@ describe('TicketsService', () => {
         toValue: 'Restarted router',
       },
     });
+    expect(prisma.ticket.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: 'ticket-1',
+        createdById: 'user-1',
+      },
+    });
+  });
+
+  it('adds comments to any ticket when the user is a super admin', async () => {
+    const comment = {
+      id: 'comment-1',
+      ticketId: 'ticket-1',
+      authorId: 'admin-1',
+      content: 'Taking ownership',
+      createdAt: later,
+    };
+    const commentWithAuthor = {
+      ...comment,
+      author: {
+        firstName: 'Admin',
+        lastName: 'User',
+      },
+    };
+    const commentResponse = {
+      ...comment,
+      authorFullName: 'Admin User',
+    };
+    prisma.ticket.findFirst.mockResolvedValue({
+      ...baseTicket,
+      createdById: 'user-2',
+    });
+    prisma.ticketComment.create.mockResolvedValue(commentWithAuthor);
+    prisma.ticketHistory.create.mockResolvedValue({});
+
+    await expect(
+      service.addComment(superAdmin, 'ticket-1', {
+        content: ' Taking ownership ',
+      }),
+    ).resolves.toEqual(commentResponse);
+
+    expect(prisma.ticket.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: 'ticket-1',
+      },
+    });
+    expect(prisma.ticketComment.create).toHaveBeenCalledWith({
+      data: {
+        ticketId: 'ticket-1',
+        authorId: 'admin-1',
+        content: 'Taking ownership',
+      },
+      include: {
+        author: {
+          select: userNameSelect,
+        },
+      },
+    });
+    expect(prisma.ticketHistory.create).toHaveBeenCalledWith({
+      data: {
+        ticketId: 'ticket-1',
+        actorId: 'admin-1',
+        action: TICKET_HISTORY_ACTION.COMMENT_ADDED,
+        field: 'comment',
+        fromValue: null,
+        toValue: 'Taking ownership',
+      },
+    });
+  });
+
+  it('lists comments and history for any ticket when the user is a super admin', async () => {
+    prisma.ticket.findFirst.mockResolvedValue(baseTicket);
+    prisma.ticketComment.findMany.mockResolvedValue([]);
+    prisma.ticketHistory.findMany.mockResolvedValue([]);
+
+    await expect(service.listComments(superAdmin, 'ticket-1')).resolves.toEqual(
+      [],
+    );
+    await expect(service.listHistory(superAdmin, 'ticket-1')).resolves.toEqual(
+      [],
+    );
+
+    expect(prisma.ticket.findFirst).toHaveBeenNthCalledWith(1, {
+      where: {
+        id: 'ticket-1',
+      },
+    });
+    expect(prisma.ticket.findFirst).toHaveBeenNthCalledWith(2, {
+      where: {
+        id: 'ticket-1',
+      },
+    });
   });
 
   it('returns metrics with zero-filled enum buckets', async () => {
@@ -350,7 +642,7 @@ describe('TicketsService', () => {
       },
     ]);
 
-    await expect(service.getMetrics('user-1', {})).resolves.toEqual({
+    await expect(service.getMetrics(regularUser, {})).resolves.toEqual({
       total: 2,
       byStatus: {
         [TicketStatus.NEW]: 1,
@@ -392,12 +684,16 @@ describe('TicketsService', () => {
       },
     ]);
 
-    await expect(service.exportTicketsCsv('user-1', {})).resolves.toBe(
+    await expect(service.exportTicketsCsv(regularUser, {})).resolves.toBe(
       [
         'id,subject,description,category,priority,status,createdAt,updatedAt',
         'ticket-1,"Printer, jam","Needs ""special""\nattention",NETWORK,HIGH,NEW,2026-06-05T10:00:00.000Z,2026-06-05T10:00:00.000Z',
       ].join('\r\n'),
     );
+    expect(prisma.ticket.findMany).toHaveBeenCalledWith({
+      where: { createdById: 'user-1' },
+      orderBy: [{ createdAt: 'asc' }, { updatedAt: 'asc' }],
+    });
   });
 
   it('exports filtered tickets to a styled XLSX workbook', async () => {
@@ -409,7 +705,7 @@ describe('TicketsService', () => {
       },
     ]);
 
-    const workbook = await service.exportTicketsXlsx('user-1', {});
+    const workbook = await service.exportTicketsXlsx(regularUser, {});
     const workbookText = workbook.toString('utf8');
 
     expect(Buffer.isBuffer(workbook)).toBe(true);

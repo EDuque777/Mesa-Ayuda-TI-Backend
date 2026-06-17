@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { MailService } from '../../mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { UserRole } from '../../../generated/prisma/enums';
 import {
   AUTH_MESSAGES,
   EMAIL_VERIFICATION_CODE_EXPIRATION_MINUTES,
@@ -49,6 +50,7 @@ export class SignUpService {
         lastName: dto.lastName.trim(),
         email,
         passwordHash,
+        role: UserRole.USER,
         emailVerificationCode:
           await this.verificationCodeService.hashCode(code),
         emailCodeExpiresAt: expiresAt,

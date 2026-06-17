@@ -1,8 +1,10 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { UserRole } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   TicketCategory,
@@ -34,6 +36,7 @@ import type {
   TicketComment,
   TicketHistory,
 } from '../../../generated/prisma/client';
+import type { AuthenticatedUser } from '../../../common/types/authenticated-request.type';
 
 const USER_NAME_SELECT = {
   firstName: true,
@@ -95,7 +98,7 @@ export class TicketsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async createTicket(
-    userId: string,
+    user: AuthenticatedUser,
     dto: CreateTicketDto,
   ): Promise<TicketResponse> {
     const subject = this.normalizeRequiredText(dto.subject, 'subject');
@@ -111,7 +114,7 @@ export class TicketsService {
           description,
           category: dto.category,
           priority: dto.priority,
-          createdById: userId,
+          createdById: user.id,
         },
         include: {
           createdBy: {
@@ -123,7 +126,7 @@ export class TicketsService {
       await tx.ticketHistory.create({
         data: {
           ticketId: ticket.id,
-          actorId: userId,
+          actorId: user.id,
           action: TICKET_HISTORY_ACTION.CREATED,
           field: 'status',
           fromValue: null,
@@ -136,11 +139,11 @@ export class TicketsService {
   }
 
   async listTickets(
-    userId: string,
+    user: AuthenticatedUser,
     query: ListTicketsQueryDto,
   ): Promise<ListTicketsResponse> {
     const { page, limit, skip } = this.getPagination(query);
-    const where = this.buildTicketWhere(userId, query);
+    const where = this.buildTicketWhere(user, query);
 
     const [tickets, total] = await this.prisma.$transaction([
       this.prisma.ticket.findMany({
@@ -169,11 +172,11 @@ export class TicketsService {
   }
 
   async getKanbanTickets(
-    userId: string,
+    user: AuthenticatedUser,
     query: ListTicketsQueryDto,
   ): Promise<KanbanTicketsResponse> {
     const tickets = await this.prisma.ticket.findMany({
-      where: this.buildTicketWhere(userId, query),
+      where: this.buildTicketWhere(user, query),
       orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
       include: {
         createdBy: {
@@ -192,11 +195,11 @@ export class TicketsService {
   }
 
   async getMetrics(
-    userId: string,
+    user: AuthenticatedUser,
     query: ListTicketsQueryDto,
   ): Promise<TicketMetricsResponse> {
     const tickets = await this.prisma.ticket.findMany({
-      where: this.buildTicketWhere(userId, query),
+      where: this.buildTicketWhere(user, query),
       select: {
         status: true,
         category: true,
@@ -223,14 +226,11 @@ export class TicketsService {
   }
 
   async getTicketDetail(
-    userId: string,
+    user: AuthenticatedUser,
     ticketId: string,
   ): Promise<TicketDetail> {
     const ticket = await this.prisma.ticket.findFirst({
-      where: {
-        id: ticketId,
-        createdById: userId,
-      },
+      where: this.buildTicketAccessWhere(user, ticketId),
       include: {
         createdBy: {
           select: USER_NAME_SELECT,
@@ -262,11 +262,13 @@ export class TicketsService {
   }
 
   async updateTicket(
-    userId: string,
+    user: AuthenticatedUser,
     ticketId: string,
     dto: UpdateTicketDto,
   ): Promise<TicketResponse> {
-    const ticket = await this.findTicketWithCreatorOrThrow(userId, ticketId);
+    this.assertSuperAdmin(user);
+
+    const ticket = await this.findTicketWithCreatorOrThrow(user, ticketId);
     const { data, changes } = this.buildTicketUpdate(ticket, dto);
 
     if (!this.hasUpdateFields(dto)) {
@@ -291,7 +293,7 @@ export class TicketsService {
       await tx.ticketHistory.createMany({
         data: changes.map((change) => ({
           ticketId: ticket.id,
-          actorId: userId,
+          actorId: user.id,
           action: TICKET_HISTORY_ACTION.UPDATED,
           field: change.field,
           fromValue: change.fromValue,
@@ -304,11 +306,13 @@ export class TicketsService {
   }
 
   async updateTicketStatus(
-    userId: string,
+    user: AuthenticatedUser,
     ticketId: string,
     dto: UpdateTicketStatusDto,
   ): Promise<TicketResponse> {
-    const ticket = await this.findTicketWithCreatorOrThrow(userId, ticketId);
+    this.assertSuperAdmin(user);
+
+    const ticket = await this.findTicketWithCreatorOrThrow(user, ticketId);
 
     if (ticket.status === dto.status) {
       return this.mapTicket(ticket);
@@ -330,7 +334,7 @@ export class TicketsService {
       await tx.ticketHistory.create({
         data: {
           ticketId: ticket.id,
-          actorId: userId,
+          actorId: user.id,
           action: TICKET_HISTORY_ACTION.STATUS_CHANGED,
           field: 'status',
           fromValue: ticket.status,
@@ -343,18 +347,18 @@ export class TicketsService {
   }
 
   async addComment(
-    userId: string,
+    user: AuthenticatedUser,
     ticketId: string,
     dto: CreateTicketCommentDto,
   ): Promise<TicketCommentResponse> {
-    const ticket = await this.findTicketOrThrow(userId, ticketId);
+    const ticket = await this.findTicketOrThrow(user, ticketId);
     const content = this.normalizeRequiredText(dto.content, 'content');
 
     return this.prisma.$transaction(async (tx) => {
       const comment = await tx.ticketComment.create({
         data: {
           ticketId: ticket.id,
-          authorId: userId,
+          authorId: user.id,
           content,
         },
         include: {
@@ -367,7 +371,7 @@ export class TicketsService {
       await tx.ticketHistory.create({
         data: {
           ticketId: ticket.id,
-          actorId: userId,
+          actorId: user.id,
           action: TICKET_HISTORY_ACTION.COMMENT_ADDED,
           field: 'comment',
           fromValue: null,
@@ -380,10 +384,10 @@ export class TicketsService {
   }
 
   async listComments(
-    userId: string,
+    user: AuthenticatedUser,
     ticketId: string,
   ): Promise<TicketCommentResponse[]> {
-    await this.assertTicketAccess(userId, ticketId);
+    await this.assertTicketAccess(user, ticketId);
 
     const comments = await this.prisma.ticketComment.findMany({
       where: { ticketId },
@@ -399,10 +403,10 @@ export class TicketsService {
   }
 
   async listHistory(
-    userId: string,
+    user: AuthenticatedUser,
     ticketId: string,
   ): Promise<TicketHistoryResponse[]> {
-    await this.assertTicketAccess(userId, ticketId);
+    await this.assertTicketAccess(user, ticketId);
 
     const history = await this.prisma.ticketHistory.findMany({
       where: { ticketId },
@@ -418,11 +422,11 @@ export class TicketsService {
   }
 
   async exportTicketsCsv(
-    userId: string,
+    user: AuthenticatedUser,
     query: ListTicketsQueryDto,
   ): Promise<string> {
     const tickets = await this.prisma.ticket.findMany({
-      where: this.buildTicketWhere(userId, query),
+      where: this.buildTicketWhere(user, query),
       orderBy: [{ createdAt: 'asc' }, { updatedAt: 'asc' }],
     });
 
@@ -455,11 +459,11 @@ export class TicketsService {
   }
 
   async exportTicketsXlsx(
-    userId: string,
+    user: AuthenticatedUser,
     query: ListTicketsQueryDto,
   ): Promise<Buffer> {
     const tickets = await this.prisma.ticket.findMany({
-      where: this.buildTicketWhere(userId, query),
+      where: this.buildTicketWhere(user, query),
       orderBy: [{ createdAt: 'asc' }, { updatedAt: 'asc' }],
       include: {
         createdBy: {
@@ -474,12 +478,14 @@ export class TicketsService {
   }
 
   private buildTicketWhere(
-    userId: string,
+    user: AuthenticatedUser,
     query: ListTicketsQueryDto,
   ): Prisma.TicketWhereInput {
-    const where: Prisma.TicketWhereInput = {
-      createdById: userId,
-    };
+    const where: Prisma.TicketWhereInput = this.isSuperAdmin(user)
+      ? {}
+      : {
+          createdById: user.id,
+        };
 
     if (query.status) {
       where.status = query.status;
@@ -531,14 +537,11 @@ export class TicketsService {
   }
 
   private async findTicketOrThrow(
-    userId: string,
+    user: AuthenticatedUser,
     ticketId: string,
   ): Promise<Ticket> {
     const ticket = await this.prisma.ticket.findFirst({
-      where: {
-        id: ticketId,
-        createdById: userId,
-      },
+      where: this.buildTicketAccessWhere(user, ticketId),
     });
 
     if (!ticket) {
@@ -549,14 +552,11 @@ export class TicketsService {
   }
 
   private async findTicketWithCreatorOrThrow(
-    userId: string,
+    user: AuthenticatedUser,
     ticketId: string,
   ): Promise<TicketWithCreator> {
     const ticket = await this.prisma.ticket.findFirst({
-      where: {
-        id: ticketId,
-        createdById: userId,
-      },
+      where: this.buildTicketAccessWhere(user, ticketId),
       include: {
         createdBy: {
           select: USER_NAME_SELECT,
@@ -572,10 +572,34 @@ export class TicketsService {
   }
 
   private async assertTicketAccess(
-    userId: string,
+    user: AuthenticatedUser,
     ticketId: string,
   ): Promise<void> {
-    await this.findTicketOrThrow(userId, ticketId);
+    await this.findTicketOrThrow(user, ticketId);
+  }
+
+  private buildTicketAccessWhere(
+    user: AuthenticatedUser,
+    ticketId: string,
+  ): Prisma.TicketWhereInput {
+    return this.isSuperAdmin(user)
+      ? { id: ticketId }
+      : {
+          id: ticketId,
+          createdById: user.id,
+        };
+  }
+
+  private assertSuperAdmin(user: AuthenticatedUser): void {
+    if (!this.isSuperAdmin(user)) {
+      throw new ForbiddenException(
+        'Only super administrators can update tickets',
+      );
+    }
+  }
+
+  private isSuperAdmin(user: AuthenticatedUser): boolean {
+    return user.role === UserRole.SUPER_ADMIN;
   }
 
   private buildTicketUpdate(

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { UserRole } from '../../generated/prisma/enums';
 import type { AuthenticatedRequest } from '../types/authenticated-request.type';
 import type { JwtPayload } from '../../modules/auth/types/jwt-payload.type';
 
@@ -36,6 +37,7 @@ export class JwtAccessGuard implements CanActivate {
       request.user = {
         id: payload.sub,
         email: payload.email,
+        role: payload.role ?? UserRole.USER,
       };
 
       return true;

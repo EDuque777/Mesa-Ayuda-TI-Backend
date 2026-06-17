@@ -21,10 +21,12 @@ export class SessionService {
     const accessToken = await this.tokenService.generateAccessToken(
       user.id,
       user.email,
+      user.role,
     );
     const refreshToken = await this.tokenService.generateRefreshToken(
       user.id,
       user.email,
+      user.role,
     );
 
     await this.storeRefreshToken(user.id, refreshToken);

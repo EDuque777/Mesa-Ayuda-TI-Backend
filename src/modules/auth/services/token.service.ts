@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { AUTH_MESSAGES } from '../constants/auth.constants';
 import type { JwtSignOptions } from '@nestjs/jwt';
 import type { JwtPayload } from '../types/jwt-payload.type';
+import type { UserRole } from '../../../generated/prisma/enums';
 
 type JwtExpiresIn = NonNullable<JwtSignOptions['expiresIn']>;
 
@@ -14,15 +15,23 @@ export class TokenService {
     private readonly configService: ConfigService,
   ) {}
 
-  async generateAccessToken(userId: string, email: string): Promise<string> {
-    return this.signToken(userId, email, {
+  async generateAccessToken(
+    userId: string,
+    email: string,
+    role: UserRole,
+  ): Promise<string> {
+    return this.signToken(userId, email, role, {
       secretKey: 'jwt.accessSecret',
       expiresInKey: 'jwt.accessExpiresIn',
     });
   }
 
-  async generateRefreshToken(userId: string, email: string): Promise<string> {
-    return this.signToken(userId, email, {
+  async generateRefreshToken(
+    userId: string,
+    email: string,
+    role: UserRole,
+  ): Promise<string> {
+    return this.signToken(userId, email, role, {
       secretKey: 'jwt.refreshSecret',
       expiresInKey: 'jwt.refreshExpiresIn',
     });
@@ -41,6 +50,7 @@ export class TokenService {
   private async signToken(
     userId: string,
     email: string,
+    role: UserRole,
     options: {
       secretKey: string;
       expiresInKey: string;
@@ -50,6 +60,7 @@ export class TokenService {
       {
         sub: userId,
         email,
+        role,
       },
       {
         secret: this.getConfigString(options.secretKey),
